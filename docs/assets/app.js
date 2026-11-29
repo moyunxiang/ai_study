@@ -229,7 +229,7 @@ async function route() {
     n: viewNode, index: viewIndex, c: viewConcept, search: viewSearch, me: viewMe, tools: viewTools, link: viewLink, stats: viewStats, orgs: viewOrgs};
   if (!views[view]) view = 'home';
   document.querySelectorAll('[data-k]').forEach(a => { const on = a.dataset.k === (NAVKEY[view] ?? '-'); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  document.body.classList.toggle('is-map', view === 'map' && !(q.view === 'list' || (q.view !== 'tree' && NARROW() && !q.focus && !q.at && !q.q && !q.c)));
+  document.body.classList.toggle('is-map', view === 'map' && q.view !== 'list');
   closeMenus();
   navKeys = {};
   stats.go(view === 'home' ? '' : STATIC[view] && seg[1] ? `${STATIC[view]}/${enc(seg[1])}.html` : [view, ...seg.slice(1)].map(enc).join('/'));
@@ -577,14 +577,13 @@ async function viewTrack(key, q = {}, _, ok) {
         <ul class="rows">${rows.map(n => row(n, {full: true})).join('')}</ul>`;
     }
   }
-  const narrow = NARROW();
   app.innerHTML = `<div class="page hue" ${hue(k)}>
     <div class="mast"><div class="eyebrow"><a href="#/map">领域地图</a>${t.g ? ` › ${esc(t.g.name)}` : ''} · ${ids.length}个节点 · ${ths.length}条主题线</div><h1>${esc(t.name)}</h1><p class="lead"><b>${esc(t.question)}</b></p><p class="lead">${esc(t.blurb)}</p>${forkLine(k)}</div>
     <section class="sec"><div class="sec-h"><h2>主题线</h2><span class="muted">一条主题线是沿着同一个问题接力的一串工作。点一条只看它</span></div>
       <div class="thcards">${ths.map(x => `<a class="hue${th === x ? ' on' : ''}" ${hue(k)} href="${th === x ? base : `${base}?th=${x.key}`}" ${th === x ? 'aria-current="true"' : ''}><h4>${esc(x.name)}</h4><p>${esc(x.blurb)}</p><small>${x.first.slice(0, 4)}–${x.last.slice(0, 4)} · ${x.n}个节点${x.from ? ` · 从“${esc(thBy[k][x.from].name)}”分出` : ''}</small></a>`).join('')}</div></section>
     <section class="sec"><div class="sec-h"><h2>这条分支的演化树</h2><span class="muted">一行是一条主题线，曲线表示它从哪条线分出来。时间轴不等比例</span></div>
       <div class="toolbar">${tierBar(tier, qs({}))}<span class="sp"></span><a class="btn sm" href="#/map?only=${k}&view=tree">在整张地图里看</a></div>
-      ${narrow ? `<button class="btn" id="tshow">画出这条分支的树</button>` : ''}<div class="tscroll" id="ttree" ${narrow ? 'hidden' : ''}></div></section>
+      <div class="tscroll" id="ttree"></div></section>
     <section class="sec"><div class="sec-h"><h2>这条分支的几个阶段</h2></div>
       <ul class="stages">${t.stages.map(s => `<li><span class="y">${s.from}–${s.to}</span><b>${esc(s.name)}</b><p>${esc(s.text)}</p></li>`).join('')}</ul></section>
     <section class="sec" id="list"><div class="sec-h"><h2>${th ? `主题线：${esc(th.name)}` : '节点列表'}</h2><span class="muted">显示 ${ns.length} 个</span></div>
@@ -596,12 +595,12 @@ async function viewTrack(key, q = {}, _, ok) {
     const lay = fit => treeLayout({dir: 'h', tracks: [k], open: [k], tier, fit, y0: all[0].y - 1, bands: t.stages});
     const avail = box.clientWidth - sideW() - 4;
     let L = lay(avail - 62 - 96);
-    if (L.T > avail && L.z > .2) L = lay(avail - 62 - 96 - (L.T - avail));
+    if (L.T > avail && L.z > L.zmin) L = lay(avail - 62 - 96 - (L.T - avail));
     const D = treeDraw(L, {hl: th && th.key});
     box.innerHTML = `<div class="tcanvas plane" style="width:${D.W}px;height:${D.H}px">${D.html}</div>`;
     if (th) { const l = L.thLane[k][th.key]; if (l) box.scrollTo(Math.max(0, l.a - 80), Math.max(0, l.c - 60)); }
   };
-  if (narrow) $('#tshow').onclick = ev => { ev.target.remove(); box.hidden = false; paint(); }; else paint();
+  paint(); dragPan(box);
   if (th && q.th) setTimeout(() => $('#list') && $('#list').scrollIntoView(), 0);
 }
 
@@ -772,11 +771,12 @@ function setTree(box, ids, mark = [], only = null) {
   const lay = fit => treeLayout({dir: 'h', nodes: set, tier: 3, fit, y0: first - 1});
   const avail = box.clientWidth - sideW() - 4;
   let L = lay(avail - 62 - 96);
-  if (L.T > avail && L.z > .2) L = lay(avail - 62 - 96 - (L.T - avail));
+  if (L.T > avail && L.z > L.zmin) L = lay(avail - 62 - 96 - (L.T - avail));
   const D = treeDraw(L, {edges});
   box.innerHTML = `<div class="tcanvas plane" style="width:${D.W}px;height:${D.H}px">${D.html}</div><p class="tnote">${edges ? LEGEND + ' · ' : ''}时间轴不等比例：节点多的年份画得更宽</p>`;
   let el = null;
   for (const id of mark) { const x = box.querySelector(`.nd[data-id="${CSS.escape(id)}"]`); if (x) { x.classList.add('sel'); el = el || x; } }
+  dragPan(box);
   if (el) { const r = el.getBoundingClientRect(), b = box.getBoundingClientRect(); box.scrollTo(Math.max(0, box.scrollLeft + r.left - b.left - box.clientWidth / 2), Math.max(0, box.scrollTop + r.top - b.top - 120)); }
 }
 const LEGEND = '<span class="legend"><span><i class="solves"></i>改进</span><span><i></i>延续</span><span><i class="uses"></i>使用</span><span><i class="rivals"></i>竞争</span></span>';
@@ -1060,9 +1060,14 @@ async function viewOrgs(_, q, __, ok) {
 /* ——— 演化树：大方向 → 分支 → 主题线 → 节点 ———
    布局在抽象坐标里算：t 是时间轴上的位置，c 是横断方向的位置。横向（时间从左到右）和竖向（根在下、往上长）只在最后映射成像素时不同。 */
 const TREE0 = 1943, MAXW = 196, ZMIN = .2, ZMAX = 2;      // ZMIN、ZMAX：领域地图整体缩放的下限和上限
-const sideW = () => NARROW() ? 100 : 168;      // 行名列的宽度：手机上收窄，把地方留给树
+const sideW = () => NARROW() ? 92 : 168;      // 行名列的宽度：手机上收窄，把地方留给树
+/* 嵌在页面里的小树（分支页、节点页）会把时间轴排进框的宽度，这是最多压到几倍。压得太狠，标签在时间方向上排不开，只能一行行往下叠，
+   图变成一长条、只能上下滑；所以手机上不压（按原始比例画，左右滑着看），大屏幕上也只压到0.4倍，再放不下就横向滚动。
+   领域地图本身不压时间轴：始终按原始比例排，想看全貌用整体缩放 */
+const fitMin = () => NARROW() ? 1 : .4;
 const treeEdge = Hz => [Hz ? sideW() : 58, Hz ? 44 : 76];      // 固定在左边和上边的两条（行名、刻度）各占多少
-let treeState = Object.assign({tier: 2, dir: '', zoom: 0, open: [], joins: true}, store.get('tree', {}));      // zoom：整体缩放的倍数，0 是“适应”
+let treeState = Object.assign({tier: 2, dir: '', scale: 1, open: [], joins: true}, store.get('tree', {}));      // scale：整体缩放的倍数，0 是“适应”（把整张图缩进一屏），默认按原始大小
+delete treeState.zoom;      // 旧版本存的缩放档位（0/1/2 是把时间轴压短或拉长），含义不同，不沿用
 const deg = id => inn[id].length + out[id].length;
 const _lm = {}, _tw = {}; let _mc, _ff;
 function landmarks(k) {      // 收起的分支上标出的节点：主干节点，不足3个时用连接最多的“重要”节点补足
@@ -1097,7 +1102,7 @@ function lineage(id, depth) {
   return {set, tree};
 }
 
-/* o: {dir, zoom(0=适应), fit, zmax（时间轴最多拉到原长的几倍，默认1，即只压不拉）, tier, open[], tracks[]（只画这些分支）, nodes:Set（只画这些节点，来龙去脉模式）, y0, bands（代替时代的分段）, mini} */
+/* o: {dir, zoom（时间轴的倍数；不给就按 fit 排进这么宽，最多压到 fitMin）, fit, tier, open[], tracks[]（只画这些分支）, nodes:Set（只画这些节点，来龙去脉模式）, y0, bands（代替时代的分段）, mini} */
 function treeLayout(o) {
   const Hz = o.dir !== 'v', flt = o.nodes || null, open = new Set(o.open || []), mini = !!o.mini;
   const maxY = G.eras[G.eras.length - 1].to, y0 = Math.max(TREE0 - 1, o.y0 || 0);
@@ -1136,7 +1141,7 @@ function treeLayout(o) {
   const base = y => Hz ? (sum[y] ? Math.min(200, 6 + 30 * Math.pow(sum[y], .7)) : 4) : (cnt[y] ? 8 + 23 * Math.min(cnt[y], 14) : 6);
   let total = 0;
   for (let y = y0; y <= maxY; y++) total += base(y);
-  const z = o.zoom || (Hz ? Math.max(mini ? 0 : .2, Math.min(o.zmax || 1, (o.fit || 1200) / total)) : 1);
+  const zmin = mini ? 0 : fitMin(), z = o.zoom || (Hz ? Math.max(zmin, Math.min(1, (o.fit || 1200) / total)) : 1);
   const off = {}, ext = {};
   let T = mini ? 16 : 44;
   for (let y = y0; y <= maxY; y++) { off[y] = T; ext[y] = base(y) * z; T += ext[y]; }
@@ -1154,7 +1159,7 @@ function treeLayout(o) {
     l.c = C;
     if (l.type === 'group') { l.size = Hz ? 20 : 0; C += l.size + (Hz ? 0 : 18); continue; }
     if (mini) { l.size = o.lane || 15; l.rail = l.size / 2; C += l.size; continue; }
-    if (l.type === 'head') { l.size = Hz ? 24 : 30; l.rail = l.size / 2; blocks.push(blk = {k: l.k, c0: C}); C += l.size; continue; }
+    if (l.type === 'head') { l.size = Hz ? (NARROW() ? 34 : 24) : 30; l.rail = l.size / 2; blocks.push(blk = {k: l.k, c0: C}); C += l.size; continue; }
     const pad = Hz ? (l.type === 'track' ? 6 : 4) : 6, rows = [];
     const items = l.nodes.map(n => ({n, t: tOf(n), len: Hz ? Math.min(MAXW, 30 + textW(n.title, n.tier === 1)) : (n.tier === 1 ? 26 : 22)}))
       .sort((a, b) => Hz ? a.n.tier - b.n.tier || a.t - b.t : a.t - b.t);
@@ -1235,7 +1240,7 @@ function treeLayout(o) {
     }
     return ticks;
   };
-  return {Hz, mini, T, C, U, z, fw, lanes, laneOf, thLane, pos, rails, forks, roots, bands, blocks, spans, stripes, years, ticks: ticksAt(1), ticksAt, tD, tOf, tY, inv, flt, embed: !!o.tracks};
+  return {Hz, mini, T, C, U, z, zmin, fw, lanes, laneOf, thLane, pos, rails, forks, roots, bands, blocks, spans, stripes, years, ticks: ticksAt(1), ticksAt, tD, tOf, tY, inv, flt, embed: !!o.tracks};
 }
 
 /* 把布局画成一段HTML。o: {joins, edges:Set（来龙去脉模式下常显的边）, hl（高亮的主题线key）, side, s（整体缩放的倍数，默认1）} */
@@ -1316,13 +1321,14 @@ function treeDraw(L, o = {}) {
   }
 
   // 行名
+  const short = k => NARROW() ? esc(trackBy[k].short).replace('·', '·<wbr>') : esc(trackBy[k].short);
   const lab = l => {
     const t = trackBy[l.k];
     if (l.type === 'group') return `<span class="tl g" title="${esc(l.g.blurb)}">${esc(l.g.name)}</span>`;
     if (l.type === 'thread') return `<a class="tl th${o.hl === l.th.key ? ' on' : ''}" href="#/track/${l.k}?th=${l.th.key}" title="${esc(l.th.blurb)}">${L.flt ? `<i class="hue" ${hv(l.k)}>${esc(t.short)}</i>` : ''}${esc(l.th.name)}<small>${L.flt ? l.nodes.length : l.th.n}</small></a>`;
     const isOpen = l.type === 'head';
-    if (L.embed) return `<span class="tl k hue" ${hv(l.k)}><b>${esc(t.short)}</b><small>主干</small></span>`;
-    return `<button class="tl k hue${isOpen ? ' open' : ''}" ${hv(l.k)} data-open="${l.k}" aria-expanded="${isOpen}" title="${esc(t.name)}：${esc(t.question)}${isOpen ? '' : '\n点一下展开成主题线'}"><i>${isOpen ? '−' : '+'}</i><b>${esc(t.short)}</b><small>${order[l.k].length}</small></button>${isOpen ? `<a class="tgo" href="#/track/${l.k}">详情</a>` : ''}`;
+    if (L.embed) return `<span class="tl k hue" ${hv(l.k)}><b>${short(l.k)}</b><small>主干</small></span>`;
+    return `<button class="tl k hue${isOpen ? ' open' : ''}" ${hv(l.k)} data-open="${l.k}" aria-expanded="${isOpen}" title="${esc(t.name)}：${esc(t.question)}${isOpen ? '' : '\n点一下展开成主题线'}"><i>${isOpen ? '−' : '+'}</i><b>${short(l.k)}</b><small>${order[l.k].length}</small></button>${isOpen ? `<a class="tgo" href="#/track/${l.k}">详情</a>` : ''}`;
   };
   // 固定在上边和左边的刻度和行名。位置跟着缩放倍数 z 走，字号不变；缩小后挤在一起的行名只留优先的（分支 > 大方向 > 主题线）。
   // 每一年的刻度、每一行的行名都只生成一次，缩放时原地改位置、藏起不该显示的（chromeAt 算位置，place 套上去），
@@ -1336,7 +1342,7 @@ function treeDraw(L, o = {}) {
         if (!pass(l)) continue;
         l.h = l.type === 'group' ? l.size : 2 * l.rail;
         l.y = Math.max(0, Math.min(L.C * z - l.h, (l.c + l.h / 2) * z - l.h / 2));      // 行名的框不缩，夹在图的范围里，免得把滚动区域撑大
-        const m = l.y + l.h / 2, r = l.type === 'group' ? 6.5 : 8.5;
+        const m = l.y + l.h / 2, r = l.type === 'group' ? 6.5 : NARROW() ? 15 : 8.5;      // 手机上行名折成两行，占的高度大一些
         if (z < 1 && taken.some(v => Math.abs(v[0] - m) < v[1] + r)) continue;
         taken.push([m, r]); show.add(l);
       }
@@ -1363,7 +1369,7 @@ function treeDraw(L, o = {}) {
     const spans = L.spans.map((sp, i) => `<a class="tsp${v}" ${sp.e.id ? `href="#/era/${sp.e.id}"` : ''} ${at(c.spans[i])} title="${esc(sp.e.name)} ${sp.e.from}–${sp.e.to}">${Hz ? esc(sp.e.name) : `<span>${esc(sp.e.name)}</span>`}</a>`).join('')
       + L.years.map((k, i) => `<a class="tyr${v}" href="#/year/${k.y}" ${at(c.ticks[i])}>${k.label}</a>`).join('');
     const labs = L.lanes.map((l, i) => `<div class="tlw${v} ${l.type}" ${at(c.labs[i])}>${lab(l)}</div>`).join('');
-    const corner = `<div class="tcorner" style="width:${SIDE}px;height:${TOP}px"><span title="时间轴不等比例${Hz ? '：节点多的年份画得更宽，早期的年份被压短' : ''}">${Hz ? `${L.stripes ? '时代 / 年份' : '阶段 / 年份'} →` : '↑ 时间'}<br>不等比例</span></div>`;
+    const corner = `<div class="tcorner" style="width:${SIDE}px;height:${TOP}px"><span title="时间轴不等比例${Hz ? '：节点多的年份画得更宽，早期的年份被压短' : ''}">${Hz ? `${NARROW() ? '年份' : L.stripes ? '时代 / 年份' : '阶段 / 年份'} →` : '↑ 时间'}<br>不等比例</span></div>`;
     const bg = `<div class="tbs-bg" style="${c.bg}"></div>`;
     return {top: corner + (Hz ? spans : labs), side: bg + (Hz ? labs : spans), W: c.W, H: c.H, tight: c.tight};
   };
@@ -1394,6 +1400,26 @@ function treeDraw(L, o = {}) {
     <div class="tz" style="width:${W}px;height:${H}px;transform-origin:${SIDE}px ${TOP}px${z === 1 ? '' : `;transform:scale(${z})`}"><svg class="tsvg" width="${W}" height="${H}" aria-hidden="true">${s}</svg><svg class="tsvg over" width="${W}" height="${H}" aria-hidden="true"></svg>${nodes}</div>`;
   return {W, H, html, X, Y, P, SIDE, TOP, curve, anchor, place, box: [c.W, c.H]};      // box：缩放后整块画面的宽和高
 }
+/* 鼠标按住拖动来平移一个可滚动的框。触屏和触摸板本来就能滑，不管；鼠标滚轮只能上下滚，横着看年份靠拖。
+   拖过4px才算拖；算拖的那一次，松手时的点击吞掉（不然会选中或取消选中节点）。按在滚动条或框本身上不算 */
+function dragPan(el) {
+  if (el._pan) return; el._pan = true;
+  let moved = false;
+  el.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || e.target === el || e.target.closest('button,.panel')) return;
+    const x0 = e.clientX, y0 = e.clientY, l0 = el.scrollLeft, t0 = el.scrollTop;
+    moved = false;
+    const move = ev => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+      if (!moved) { moved = true; el.classList.add('drag'); getSelection().removeAllRanges(); }
+      el.scrollTo(l0 - (ev.clientX - x0), t0 - (ev.clientY - y0));
+    };
+    const up = () => { for (const t of ['pointermove', 'pointerup', 'pointercancel']) removeEventListener(t, t === 'pointermove' ? move : up); el.classList.remove('drag'); setTimeout(() => { moved = false; }, 0); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  });
+  el.addEventListener('click', e => { if (moved) { e.preventDefault(); e.stopPropagation(); } }, true);
+  el.addEventListener('dragstart', e => e.preventDefault());
+}
 function miniTree(width, lane, grow) {
   const side = NARROW() ? 84 : 104, L = treeLayout({dir: 'h', mini: true, fit: Math.max(200, width - side), lane});
   return treeDraw(L, {side, joins: false, grow}).svg;
@@ -1419,8 +1445,7 @@ function viewMap(_, q, __, ok) {
   const st = treeState;
   const focus = byId[q.focus] ? q.focus : null, at = byId[q.at] ? q.at : null;
   const idsQ = (q.ids || '').split(',').filter(i => byId[i]);
-  const special = focus || at || q.c || idsQ.length || (q.q && !idsQ.length) || q.era || q.only;
-  const mode = q.view === 'list' ? 'list' : q.view === 'tree' || special ? 'tree' : NARROW() ? 'list' : 'tree';
+  const mode = q.view === 'list' ? 'list' : 'tree';
   const toggle = `<span class="seg" role="group" aria-label="显示方式"><a class="btn sm ${mode === 'tree' ? 'on' : ''}" href="#/map?view=tree" ${mode === 'tree' ? 'aria-current="true"' : ''}>树</a><a class="btn sm ${mode === 'list' ? 'on' : ''}" href="#/map?view=list" ${mode === 'list' ? 'aria-current="true"' : ''}>列表</a></span>`;
   document.title = '领域地图 · AI脉络';
   if (mode === 'list') {
@@ -1428,7 +1453,7 @@ function viewMap(_, q, __, ok) {
     app.innerHTML = `<div class="page"><div class="mast"><div class="eyebrow">领域地图</div><h1>六个大方向，${G.tracks.length}条分支</h1>
       <p class="lead">中间是所有方向共用的学习方法，是<b>树干</b>；语言、感知、决策是三根<b>大枝</b>；数据、系统和算力是<b>土壤</b>；资金、舆论和监管是<b>环境</b>。每条分支下面再分成若干条<b>主题线</b>（共${nTh}条），一条主题线是沿着同一个问题接力的一串工作。点分支或主题线的名字进去读。</p>
       <p class="lead s">${TREE_NOTE}</p>
-      <div class="toolbar">${toggle}<span class="muted">列表和树是同一份内容的两种看法${NARROW() ? '；树在大屏幕上更好用' : ''}</span></div></div>
+      <div class="toolbar">${toggle}<span class="muted">列表和树是同一份内容的两种看法</span></div></div>
       ${tracksHTML()}${foot()}</div>`;
     return;
   }
@@ -1449,15 +1474,15 @@ function viewMap(_, q, __, ok) {
   const dir = () => st.dir || 'h';
   let L = null, D = null, selected = null, ndEls = {}, topic = null, origin = null;
   // 缩放：zm 是选定的倍数（0 是“适应”），S 是实际画出来的倍数，zmin 是把整张图缩进一屏要用的倍数（不小于 ZMIN）。
-  // 有鼠标或触摸板的设备上“适应”就是 zmin；触屏上没有捏合，“适应”仍是原始大小、只把时间轴排进一屏宽
-  const FITPAGE = matchMedia('(hover:hover)').matches;
-  let zm = st.zoom > 0 ? st.zoom : 0, S = 1, zmin = 1, za = null, zt = 0;      // za：正在进行的缩放动画
+  // 图始终按原始比例排版，默认按原始大小（100%）画，一屏放不下就滚动：左右是年份，上下是分支。“适应”只是把整张图缩小到 zmin
+  const TOUCH = !matchMedia('(hover:hover)').matches;
+  let zm = st.scale >= 0 ? +st.scale || 0 : 1, S = 1, zmin = 1, za = null, zt = 0;      // za：正在进行的缩放动画
   const btn = (attr, v, label, on, title = '') => `<button class="btn sm ${on ? 'on' : ''}" data-${attr}="${v}" aria-pressed="${!!on}" ${title ? `title="${title}"` : ''}>${label}</button>`;
   const drawBar = () => {
     const d = dir(), n = L ? Object.keys(L.pos).length : 0;
     const zb = (v, label, name, off) => `<button class="btn sm" data-zoom="${v}" aria-label="${name}" title="${name}" ${off ? 'disabled' : ''}>${label}</button>`;
     const view = `<label>方向</label><span class="seg">${btn('dir', 'h', '横向', d === 'h', '时间从左到右')}${btn('dir', 'v', '竖向', d === 'v', '根在下，往上长')}</span>
-      <label>缩放</label><span class="seg">${btn('zoom', 0, '适应', !zm, FITPAGE ? '把整张图缩进一屏。触摸板双指捏合，或按住 Ctrl / ⌘ 滚动，可以连续缩放' : '时间轴排进一屏宽')}${zb('out', '−', '缩小', S <= zmin)}<button class="btn sm zp" data-zoom="1" title="回到原始大小（100%）" aria-label="现在是${Math.round(S * 100)}%，点一下回到原始大小">${Math.round(S * 100)}%</button>${zb('in', '+', '放大', S >= ZMAX)}</span>`;
+      <label>缩放</label><span class="seg">${btn('zoom', 0, '适应', !zm, TOUCH ? '把整张图缩进一屏。双指捏合可以连续缩放' : '把整张图缩进一屏。触摸板双指捏合，或按住 Ctrl / ⌘ 滚动，可以连续缩放')}${zb('out', '−', '缩小', S <= zmin)}<button class="btn sm zp" data-zoom="1" title="回到原始大小（100%）" aria-label="现在是${Math.round(S * 100)}%，点一下回到原始大小">${Math.round(S * 100)}%</button>${zb('in', '+', '放大', S >= ZMAX)}</span>`;
     bar.innerHTML = focus
       ? `<span class="chip hue" ${hue(byId[focus].track)}>${esc(byId[focus].title)} 的前后关系</span><label>往前往后各</label><span class="seg">${[1, 2, 3].map(x => `<a class="btn sm ${depth === x ? 'on' : ''}" href="#/map?focus=${enc(focus)}&depth=${x}&view=tree">${x}层</a>`).join('')}</span>
          ${view}<a class="btn sm" href="#/map?at=${enc(focus)}&view=tree">← 回到整张地图</a><span class="sp"></span>${LEGEND}<span class="muted">${n}个节点</span>`
@@ -1470,10 +1495,12 @@ function viewMap(_, q, __, ok) {
   const showHint = force => {
     if (!force && store.get('mapHint', 0)) { hint.hidden = true; return; }
     hint.hidden = false;
+    hint.classList.toggle('brief', !force && NARROW());
+    if (!force && NARROW()) { hint.innerHTML = `<p><b>左右滑</b>看年份，<b>上下滑</b>换分支，<b>双指捏合</b>缩放。点左边的分支名展开，点一个节点看它的摘要。</p><button class="btn sm fill" data-hint="0">知道了</button>`; return; }
     hint.innerHTML = `<ol><li><b>一行是一条分支</b>，时间从左到右。点左边的<b>分支名</b>，这一行展开成它的几条主题线。</li><li><b>点一个节点</b>，会标出它登记的前驱和后续，旁边出现它的摘要。连到没展开的分支上的，用一个小圆点标在那条分支对应的年份上。</li>
       <li><b>枝条的粗细</b>是那一年收录的工作量。末端发亮的分支还在长，空心圆表示它停在了那一年；弯出去的地方是它从哪条分支分出来的，鼠标停在上面能看到原因。</li>
       <li><b>时间轴不等比例</b>：节点多的年份画得宽，早期的年份被压短，看年份请以刻度为准。</li>
-      <li><b>缩放</b>：${FITPAGE ? '触摸板双指捏合，或按住 Ctrl / ⌘ 滚动，以光标所在的位置为中心放大缩小；' : ''}工具栏的“适应”${FITPAGE ? '把整张图缩进一屏' : '把时间轴排进一屏宽'}，“−”“+”逐级缩放。</li><li>${TREE_NOTE}</li></ol><button class="btn sm fill" data-hint="0">知道了</button>`;
+      <li><b>移动和缩放</b>：图按原始大小画，一屏放不下，${TOUCH ? '左右滑看年份、上下滑换分支，双指捏合缩放' : '左右滚动（或按住空白处拖动）看年份，上下滚动换分支；触摸板双指捏合，或按住 Ctrl / ⌘ 滚动，以光标所在的位置为中心缩放'}。工具栏的“适应”把整张图缩进一屏，“−”“+”逐级缩放。</li><li>${TREE_NOTE}</li></ol><button class="btn sm fill" data-hint="0">知道了</button>`;
   };
   const snap = lane => {          // 重画前记下：视口中心对应的年份，以及被点的那一行在屏幕上的位置
     if (!L) return null;
@@ -1486,32 +1513,14 @@ function viewMap(_, q, __, ok) {
     const Hz = dir() === 'h';
     za = null; clearTimeout(zt);      // 重新排版后，没走完的缩放动画的落点就不对了
     if (!L) drawBar();      // 工具栏占高度，先摆好再量屏幕还剩多大
-    // zmax：节点少、行多的时候（比如全部展开又只看主干），时间轴的原长缩小以后占不满一屏宽，所以这里允许把它拉长，排满为止
-    const lay = fit => treeLayout({dir: dir(), tier: st.tier, open: st.open, nodes: flt, fit, zmax: Infinity, y0: topic ? topic.y0 : 0});
+    // 排版只有一种：时间轴按原始比例，不往一屏宽里压（压了标签排不开，只能一层层往下叠，图变成一长条）。
+    // 排版不看缩放倍数，所以缩放时不用重排，图也不会跳
+    L = treeLayout({dir: dir(), zoom: 1, tier: st.tier, open: st.open, nodes: flt, y0: topic ? topic.y0 : 0});
     const [SIDE, TOP] = treeEdge(Hz), vw = sc.clientWidth - SIDE - 4, vh = sc.clientHeight - TOP - 4;
-    const layW = w => { let l = lay(w - 62 - 96); if (Hz && (l.T < w - 2 || (l.T > w && l.z > .2))) l = lay(w - 62 - 96 - (l.T - w)); return l; };      // 把时间轴排成 w 这么宽：第一遍给末尾的标签留了余量，第二遍按实际长度补齐
-    const page = l => Math.min(1, (Hz ? vw : vh) / l.T, Math.max(ZMIN, (Hz ? vh : vw) / l.C));      // 把这个布局整个缩进一屏要用的倍数
-    L = layW(vw);
-    if (Hz && FITPAGE && vh < L.C) {
-      // 一屏的高度放不下：时间轴排得宽一些，标签少叠几层，图就矮一些，再整体缩小。用二分找宽和高同时贴边的那个宽度。
-      // 布局只看屏幕大小和展开了什么，不看缩放倍数，所以缩放时不用重排，图也不会跳
-      let lo = vw, hi = vw / page(L);
-      const widest = layW(hi);
-      if (vw / widest.T >= vh / widest.C) L = widest;      // 排到最宽，高度还是放不下（或刚好）：就用最宽的
-      else {
-        for (let i = 0; i < 4 && hi / lo > 1.06; i++) {
-          const w = Math.sqrt(lo * hi), l = layW(w);
-          if (page(l) >= page(L)) L = l;
-          if (vw / l.T > vh / l.C) lo = w; else hi = w;
-        }
-        const l = layW(vw / page(L));      // 收尾：按找到的倍数反推一次宽度，让宽度正好用满（排出来会差零点几像素，所以留1%的余地）
-        if (page(l) >= page(L) * .99) L = l;
-      }
-    }
-    zmin = page(L);
+    zmin = Math.min(1, Math.max(ZMIN, Math.min((Hz ? vw : vh) / L.T, (Hz ? vh : vw) / L.C)));      // 把整张图缩进一屏要用的倍数；缩到 ZMIN 还放不下就停在那，剩下的滚动
     // 冲着某个节点、分支、时代或话题进来的：整张图缩进一屏后字小得读不了（不到六成）时，这一次按原始大小打开，不改记住的选择
     if (!D && !zm && zmin < .6 && (focus || at || topic || q.era || q.only)) zm = 1;
-    S = zm ? Math.min(ZMAX, Math.max(zmin, zm)) : FITPAGE ? zmin : 1;
+    S = zm ? Math.min(ZMAX, Math.max(zmin, zm)) : zmin;
     D = treeDraw(L, {joins: st.joins && !focus && !topic, edges: tree, s: S});
     cv.style.cssText = `width:${D.box[0]}px;height:${D.box[1]}px`;
     cv.innerHTML = D.html;
@@ -1545,7 +1554,7 @@ function viewMap(_, q, __, ok) {
     const zp = bar.querySelector('.zp'); if (zp) zp.textContent = Math.round(S * 100) + '%';
   };
   const zoomDone = () => {
-    st.zoom = zm = za && za.fit ? 0 : FITPAGE && S <= zmin * 1.005 ? 0 : S;      // 缩到底就是“适应”，之后展开、改窗口大小时继续跟着适应
+    st.scale = zm = za && za.fit ? 0 : S < .999 && S <= zmin * 1.005 ? 0 : S;      // 缩到底就是“适应”，之后展开、改窗口大小时继续跟着适应
     za = null;
     store.set('tree', st);
     const f = bar.contains(document.activeElement) && document.activeElement.dataset.zoom;
@@ -1588,10 +1597,22 @@ function viewMap(_, q, __, ok) {
     zoomBy(Math.exp(-(pinch ? Math.max(-30, Math.min(30, dy)) * .01 : Math.max(-150, Math.min(150, dy)) * .002)), ...ptr(e), pinch ? 16 : 90);
   }, {passive: false});
   // Safari 的捏合是它自己的 gesture 事件，scale 是相对手势开始时的倍数
-  let gs = 1;
+  let gs = 1, tp = 0;
   sc.addEventListener('gesturestart', e => { e.preventDefault(); gs = 1; });
-  sc.addEventListener('gesturechange', e => { e.preventDefault(); if (e.scale > 0) { zoomBy(e.scale / gs, ...ptr(e), 16); gs = e.scale; } });
+  sc.addEventListener('gesturechange', e => { e.preventDefault(); if (!tp && e.scale > 0) { zoomBy(e.scale / gs, ...ptr(e), 16); gs = e.scale; } });
   sc.addEventListener('gestureend', e => e.preventDefault());
+  // 触屏上的双指捏合：两指间距离变了多少倍，图就缩放多少倍，以两指的中点为中心。单指滑动照常是滚动。
+  // iPhone 上 Safari 会同时发上面的 gesture 事件，tp 不为0时那边不处理，免得缩放两次
+  const span2 = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  sc.addEventListener('touchstart', e => { tp = e.touches.length === 2 ? span2(e.touches) : 0; }, {passive: true});
+  sc.addEventListener('touchmove', e => {
+    if (e.touches.length !== 2 || !tp) return;
+    if (e.cancelable) e.preventDefault();
+    const d = span2(e.touches), r = sc.getBoundingClientRect(), [a, b] = e.touches;
+    if (d > 0) { zoomBy(d / tp, (a.clientX + b.clientX) / 2 - r.left, (a.clientY + b.clientY) / 2 - r.top, 16); tp = d; }
+  }, {passive: false});
+  for (const ev of ['touchend', 'touchcancel']) sc.addEventListener(ev, e => { if (e.touches.length < 2) tp = 0; }, {passive: true});
+  dragPan(sc);
   const reveal = (t, c) => {
     const x = (D.X(t, c) - D.SIDE) * S, y = (D.Y(t, c) - D.TOP) * S;
     sc.scrollTo({left: Math.max(0, x - (sc.clientWidth - D.SIDE) / 3), top: Math.max(0, y - (sc.clientHeight - D.TOP) / 2.6)});
@@ -1633,6 +1654,11 @@ function viewMap(_, q, __, ok) {
     const fill = () => { panel.innerHTML = nodePanel(id, {back: !!origin, focus}); };
     if (!quiet || !panel.innerHTML) { fill(); panel.scrollTop = 0; if (!n.b) needBrief([n]).then(() => { if (selected === id && document.body.contains(panel)) fill(); }).catch(() => {}); }
     panel.hidden = false;
+    // 手机上面板是从底部盖上来的：刚点的节点被它盖住时，把图往上滚一点，让节点露在面板上方
+    if (!quiet && ndEls[id] && getComputedStyle(panel).position === 'absolute') {
+      const a = ndEls[id].getBoundingClientRect(), p = panel.getBoundingClientRect();
+      if (a.bottom > p.top - 14) sc.scrollBy({top: a.bottom - p.top + 44, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+    }
   }
   function jumpTo(id) {          // 从面板里点一个相关节点：在树上选中它，不在画面里就滚过去；树上没画它就先展开它所在的分支
     const n = byId[id]; if (!n) return;
@@ -1653,9 +1679,9 @@ function viewMap(_, q, __, ok) {
       const d = b.dataset; let lane = null;
       if (d.go) return jumpTo(d.go);
       if ('back' in d) { const o = origin; select(null); if (o) sc.scrollTo({left: o.x * S, top: o.y * S}); return; }
-      if (d.hint != null) { if (+d.hint) showHint(true); else { store.set('mapHint', 1); hint.hidden = true; } if (FITPAGE && !zm) draw(snap()); return; }      // 提示条占高度，“适应”要重算
+      if (d.hint != null) { if (+d.hint) showHint(true); else { store.set('mapHint', 1); hint.hidden = true; } if (!zm) draw(snap()); return; }      // 提示条占高度，“适应”要重算
       if (d.zoom != null) {
-        if (d.zoom === '0') zoomTo(FITPAGE ? zmin : 1, undefined, undefined, 90, true); else zoomTo(d.zoom === '1' ? 1 : (za ? za.to : S) * (d.zoom === 'in' ? 1.25 : .8));
+        if (d.zoom === '0') zoomTo(zmin, undefined, undefined, 90, true); else zoomTo(d.zoom === '1' ? 1 : (za ? za.to : S) * (d.zoom === 'in' ? 1.25 : .8));
         return;
       }
       if (d.open) { lane = d.open; st.open = st.open.includes(lane) ? st.open.filter(k => k !== lane) : [...st.open, lane]; }
@@ -1665,6 +1691,10 @@ function viewMap(_, q, __, ok) {
       else if (d.joins) st.joins = !st.joins;
       draw(d.dir ? null : snap(lane));
       if (d.open) { const nb = cv.querySelector(`button[data-open="${d.open}"]`); if (nb) nb.focus({preventScroll: true}); }
+      if (d.open && L.Hz && st.open.includes(d.open)) {      // 刚展开的分支如果整段都在画面外（比如停在1950年时展开LLM），滚到它开始的年份
+        const l = L.laneOf[d.open], x0 = sc.scrollLeft, w = sc.clientWidth - D.SIDE;
+        if (l && l.a != null && (l.a * S > x0 + w - 90 || l.b * S < x0 + 40)) sc.scrollTo({left: Math.max(0, l.a * S - 50), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+      }
       return;
     }
     if (e.target.closest('.panel')) { if (e.target.closest('.x')) { const id = selected; select(null); if (ndEls[id]) ndEls[id].focus({preventScroll: true}); } return; }

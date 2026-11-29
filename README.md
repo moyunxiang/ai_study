@@ -51,6 +51,7 @@ scripts/audit.py                 内容审计：待核对的优先顺序、说�
 scripts/search_test.mjs          搜索回归测试
 scripts/browse.mjs               用本机Chrome截图、查报错、量加载数据量
 scripts/xbrowser.mjs             Chrome / WebKit / Firefox 三个内核的回归测试（需要Playwright）
+scripts/map_test.mjs             领域地图的手势回归：拖动、缩放、手机上的滑动和捏合（需要Playwright）
 scripts/figshot.py               把一张机制图渲染成图片，目检用
 docs/                            站点（GitHub Pages从这里发布）
 docs/assets/                     app.js（页面与演化树）、search.js（搜索）、style.css
@@ -70,6 +71,7 @@ python3 scripts/audit.py                   # 审计报告写到 data/_audit/
 node scripts/search_test.mjs               # 搜索回归（先构建）
 node scripts/browse.mjs --route '#/n/transformer' --w 390 --h 844 --shot a.png
 PW_DIR=<装了playwright的目录> node scripts/xbrowser.mjs
+PW_DIR=<装了playwright的目录> node scripts/map_test.mjs   # 改了领域地图的交互时跑
 ```
 
 ## 访问统计
