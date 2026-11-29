@@ -812,9 +812,15 @@ def main():
     if site_stats.get("website_id"):
         if not re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", site_stats["website_id"]):
             err("data/site.json", "analytics.website_id 不是一个UUID")
-        for k in ("script", "share_url"):
+        for k in ("script", "share_url", "share_api"):
             if site_stats.get(k) and not site_stats[k].startswith("https://"):
                 err("data/site.json", f"analytics.{k} 必须是 https:// 开头的地址")
+        if site_stats.get("share_api") and not site_stats.get("share_url"):
+            err("data/site.json", "填了 analytics.share_api 就要同时填 analytics.share_url")
+        base = site_stats.get("baseline")
+        if base is not None and not (isinstance(base, dict) and re.fullmatch(r"\d{4}-\d\d-\d\d", str(base.get("date", "")))
+                                     and all(isinstance(base.get(k), int) and base[k] >= 0 for k in ("visitors", "visits", "views"))):
+            err("data/site.json", "analytics.baseline 要写成 {date: YYYY-MM-DD, visitors, visits, views}，三个数是非负整数")
         if not site_stats.get("script"):
             err("data/site.json", "填了 analytics.website_id 就要同时填 analytics.script")
 
@@ -1021,7 +1027,13 @@ def main():
     # 访问统计：交互版自己报浏览和事件，所以关掉脚本的自动记录；公开看板的地址交给页脚
     tag = static_pages.stats_tag(site_stats, manual=True)
     if tag and site_stats.get("share_url"):
-        tag += "<script>window.AIMAP_STATS=" + json.dumps({"share": site_stats["share_url"]}) + "</script>"
+        conf = {"share": site_stats["share_url"]}
+        # 首页的累计数字：从公开看板背后的接口现取，再加上统计接入之前的估算（baseline）
+        if site_stats.get("share_api"):
+            base = site_stats.get("baseline") or {}
+            conf["live"] = {"api": site_stats["share_api"].rstrip("/"), "id": site_stats["share_url"].rstrip("/").rsplit("/", 1)[-1],
+                            "base": [base.get(k, 0) for k in ("visitors", "visits", "views")], "est": base.get("date", "")}
+        tag += "<script>window.AIMAP_STATS=" + json.dumps(conf) + "</script>"
     html, n_mark = re.subn(r"<!--stats-->.*?<!--/stats-->", lambda m: f"<!--stats-->{tag}<!--/stats-->", html, flags=re.S)
     if tag and not n_mark:
         print("警告：docs/index.html 里没有 <!--stats--><!--/stats--> 标记，统计脚本没有加进去")

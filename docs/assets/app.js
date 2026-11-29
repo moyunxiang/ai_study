@@ -49,6 +49,23 @@ const stats = (() => {
   };
 })();
 const isMiss = res => !res.some(x => !x.fuzzy && !x.partial && x.sc >= 40);      // 和 scripts/search_probe.mjs 的 MISS 同一个标准
+/* 首页的累计访问数：从公开看板背后的接口现取（只读、不带cookie），加上统计接入前的估算；十分钟内不重复取，取不到就只留看板链接 */
+const usage = (() => {
+  const c = (window.AIMAP_STATS || {}).live, KEY = 'aimap.usage'; let p = null;
+  const num = x => +(x && typeof x === 'object' ? x.value : x);
+  const get = (u, headers) => fetch(u, {headers, credentials: 'omit', signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined}).then(r => r.ok ? r.json() : Promise.reject(r.status));
+  const load = async () => {
+    try { const s = JSON.parse(sessionStorage.getItem(KEY)); if (s && Date.now() - s.t < 6e5 && s.v.length === 3) return s.v; } catch {}
+    const s = await get(`${c.api}/share/${enc(c.id)}`);
+    const d = await get(`${c.api}/websites/${enc(s.websiteId)}/stats?startAt=0&endAt=${Date.now()}`, {'x-umami-share-token': s.token, 'x-umami-share-context': '1'});
+    const v = [d.visitors, d.visits, d.pageviews].map(num);
+    if (!v.every(x => Number.isFinite(x) && x >= 0)) throw 0;
+    const out = v.map((x, i) => x + (+c.base[i] || 0));
+    try { sessionStorage.setItem(KEY, JSON.stringify({t: Date.now(), v: out})); } catch {}
+    return out;
+  };
+  return {on: !!c, est: c ? c.est : '', load: () => p || (p = load().catch(() => { p = null; return null; }))};
+})();
 function exportAll() {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify({progress, notes, marks})], {type: 'application/json'}));
@@ -129,6 +146,7 @@ const eraOf = n => G.eras.find(e => n.y <= e.to) || G.eras[G.eras.length - 1];
 const hs = (t, extra = '') => `style="--h:${trackBy[t].hue}${trackBy[t].sat != null ? `;--s:${trackBy[t].sat / 48}` : ''}${extra ? ';' + extra : ''}"`;
 const hue = t => hs(t);
 const fmtDate = d => d.length === 7 ? `${d.slice(0, 4)}.${d.slice(5)}` : d;
+const cnDate = d => { const [y, m, x] = d.split('-').map(Number); return `${y}年${m}月${x}日`; };
 const enc = encodeURIComponent;
 
 /* ——— 正文标记：空行分段、- 列表、**粗体**、`代码`、[[节点]]、[[c:概念]] ——— */
@@ -278,6 +296,7 @@ function home() {
       <form class="entry" id="hs" role="search"><span class="no">03</span><h2>搜索一个概念或研究</h2><p>论文、模型、算法、缩写都可以。找到之后可以读讲解，也可以要一条从零读到它的路线。</p>
         <span class="hsrow"><input class="inp" id="hq" type="search" placeholder="例如 Transformer、扩散模型、GRPO" aria-label="搜索" autocomplete="off"><button class="btn fill">搜索</button></span></form>
     </div>
+    ${usage.on ? `<p class="usage" id="usage"><span class="k">${usage.est ? `${esc(cnDate(usage.est))}以来` : '累计'}</span><span class="v" aria-live="polite">读取访问数据…</span><a class="u" href="${esc(window.AIMAP_STATS.share)}" target="_blank" rel="noopener">使用数据 ↗</a></p>` : ''}
     ${last ? `<p class="resume">上次读到：<a class="chip hue" ${hue(last.track)} href="#/n/${enc(last.id)}">${esc(last.title)}</a></p>` : ''}
     <section class="sec"><div class="sec-h"><h2>先看一眼：${intro.length}站走完八十年</h2><span class="muted">${ps.d ? `已读 ${ps.d} / ${ps.n} · ` : ''}<a class="u" href="#/learn">完整的入门路线 →</a></span></div>
       <ol class="strip">${intro.map(s => { const n = byId[s.node]; return n ? `<li class="hue" ${hue(n.track)}><a href="#/n/${enc(n.id)}"><span class="y">${n.y}</span><b>${esc(n.title)}</b><span class="tp">${esc(s.topic || '')}</span></a></li>` : ''; }).join('')}</ol></section>
@@ -295,6 +314,10 @@ function home() {
   mb.innerHTML = miniTree(mb.clientWidth - 30, NARROW() ? 14 : 19, true);
   $('#hs').onsubmit = ev => { ev.preventDefault(); const v = $('#hq').value.trim(); if (v) location.hash = `#/search?q=${enc(v)}`; else $('#hq').focus(); };
   suggest($('#hq'));
+  if (usage.on) usage.load().then(v => { const el = document.querySelector('#usage .v'); if (!el) return;
+    if (!v) { el.closest('#usage').classList.add('off'); el.textContent = ''; return; }
+    const f = x => x.toLocaleString('en-US'), day = usage.est ? +usage.est.slice(8) : 0;
+    el.innerHTML = `<b>${f(v[0])}</b>位访客<i>·</i><b>${f(v[1])}</b>次访问<i>·</i><b>${f(v[2])}</b>次浏览${day ? `<span class="est">（${day}日为估算）</span>` : ''}`; });
 }
 
 /* ——— 开始学习：入门路线、专题、完整主干 ——— */

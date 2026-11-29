@@ -72,6 +72,7 @@ class Site:
         self.stats_on = bool(st.get("website_id"))
         self.stats_tag = stats_tag(st) + "\n" if self.stats_on else ""
         self.stats_share = st.get("share_url") or ""
+        self.stats_base = st.get("baseline") if st.get("share_api") else None
 
     # ——— 正文标记，与前端 app.js 的 inline / rich 保持一致 ———
     def inline(self, s, rel):
@@ -126,6 +127,12 @@ class Site:
         if not self.stats_on:
             return ""
         share = f'<p>汇总后的数据是公开的，谁都可以看：<a class="ln" href="{h(self.stats_share)}" rel="noopener">使用数据</a>。那里也能看到搜不到结果的那些搜索词，所以不想公开的内容不要往搜索框里输。</p>\n' if self.stats_share else ""
+        b = self.stats_base
+        if self.stats_share and b:
+            y, m, d = (int(x) for x in b["date"].split("-"))
+            share += (f'<p>首页上的访客、访问、浏览三个数是{y}年{m}月{d}日以来的累计。统计是这一天之后才接入的：之后的部分取自上面的公开数据，'
+                      f'{m}月{d}日当天没有记录，用的是站长的估算（约{b["visitors"]}位访客、{b["visits"]}次访问、{b["views"]}次浏览）。'
+                      f'访客数是这两部分直接相加，{m}月{d}日来过、之后又来的人会算两次。</p>\n')
         return ('<h2>访问统计</h2>\n<p>本站用 <a class="ln" href="https://umami.is" rel="noopener">Umami</a> 统计访问情况，用来了解哪些内容有人读、哪些功能有人用。它记录：打开了哪个页面、从哪个网站或链接过来、'
                 '浏览器和设备类型、屏幕大小、语言、所在的国家或地区，以及五种操作的次数（打开讲解、打开“从零读到它”的路线、查看前置概念、点开原始资料、搜索）。'
                 '搜索时如果站内没有结果，会记下搜的那个词，用来补内容；搜得到的词不记录。按Umami的说明，它不使用cookie，不收集能识别个人身份的信息。上面说的学习进度、收藏和笔记不在统计范围内。</p>\n'

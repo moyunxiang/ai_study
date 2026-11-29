@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /* 访问统计的回归：真的统计脚本 + 拦下它发出去的请求，看交互版和静态页各报了什么。不会有数据发到外面。
 
-   1. data/site.json 里临时填一个站点ID（随便一个UUID，例如 00000000-0000-4000-8000-000000000000）和 share_url，python3 scripts/build.py
+   1. data/site.json 里要有站点ID和 share_url（还没接统计时临时填一个UUID，例如 00000000-0000-4000-8000-000000000000），python3 scripts/build.py
    2. python3 -m http.server 8791 -d docs
    3. curl -sL https://cloud.umami.is/script.js -o <某处>/umami.js
    4. PW_DIR=<装了playwright的目录> REAL_JS=<某处>/umami.js node scripts/stats_test.mjs [chromium|webkit|firefox]
-   5. 把 data/site.json 改回去，重新构建
+   5. 临时填过的话，把 data/site.json 改回去，重新构建
    测的是：进站第一条是带渠道参数的浏览；换页各报一次；五个事件各在什么时候报、带什么；搜得到的词不外传；
-   退出统计后不发；不是正式域名不发；统计脚本被拦掉时页面照常。 */
+   退出统计后不发；不是正式域名不发；统计脚本被拦掉时页面照常；首页累计数字（接口是拦下来假造的，填了 share_api 才测）。 */
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 const require = createRequire(process.env.PW_DIR + '/');
@@ -32,7 +32,7 @@ const wait = (page, ms = 700) => page.waitForTimeout(ms);
   await page.goto(B + 'index.html?utm_source=xhs#/n/transformer'); await page.waitForSelector('article h1'); await wait(page, 2200);
   ok(sent.length === 2, '进站：一次浏览 + 一次打开讲解', JSON.stringify(names(sent)));
   ok(sent[0] && sent[0].type === 'event' && !P(sent[0]).name && P(sent[0]).url === B + 'n/transformer.html?utm_source=xhs', '第一条是浏览，地址是静态页同款并带渠道参数', JSON.stringify(sent[0]));
-  ok(sent[0] && /Transformer/.test(P(sent[0]).title) && P(sent[0]).website === '00000000-0000-4000-8000-000000000000', '带标题和站点ID');
+  ok(sent[0] && /Transformer/.test(P(sent[0]).title) && P(sent[0]).website === await page.getAttribute('script[data-website-id]', 'data-website-id'), '带标题和站点ID');
   ok(sent[1] && P(sent[1]).name === '打开讲解' && P(sent[1]).data.分支 === 'LLM' && P(sent[1]).data.形式 === '交互版' && P(sent[1]).url === B + 'n/transformer.html', '打开讲解事件带分支，地址不带渠道参数', JSON.stringify(sent[1]));
   let n = sent.length;
   await page.evaluate(() => { location.hash = '#/from/transformer'; }); await page.waitForSelector('h1:has-text("从零读到")'); await wait(page);
@@ -92,5 +92,29 @@ const wait = (page, ms = 700) => page.waitForTimeout(ms);
   await page.evaluate(() => { location.hash = '#/from/transformer'; }); await page.waitForSelector('h1:has-text("从零读到")');
   ok(!errs.length, '统计脚本被拦掉时页面照常能用', errs.join());
   await ctx.close();
+}
+{      // 首页的累计数字：接口的数 + baseline；接口不通时只留看板链接。site.json 里没填 share_api 就跳过
+  const run = async (reply) => { const ctx = await br.newContext(), page = await ctx.newPage(), errs = [], hdr = []; page.on('pageerror', e => errs.push(String(e)));
+    await ctx.route('https://cloud.umami.is/**', r => r.abort());
+    await ctx.route(u => /\/api\/(share|websites)\//.test(u.pathname) && !u.href.startsWith(B), r => { const h = r.request().headers(); hdr.push(h);
+      const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*'};
+      if (r.request().method() === 'OPTIONS') return r.fulfill({status: 204, headers: cors});
+      if (!reply) return r.abort();
+      r.fulfill({contentType: 'application/json', headers: cors, body: JSON.stringify(/\/share\//.test(r.request().url()) ? {websiteId: 'w', token: 'tok'} : reply)}); });
+    await page.goto(B); await page.waitForSelector('.entries'); await wait(page, 900);
+    const live = await page.evaluate(() => (window.AIMAP_STATS || {}).live || null);
+    const row = live ? await page.evaluate(() => ({t: document.querySelector('#usage').innerText.replace(/\s+/g, ' '), off: document.querySelector('#usage').classList.contains('off')})) : null;
+    await ctx.close(); return {live, row, errs, hdr}; };
+  const a = await run({pageviews: 1234, visitors: 10, visits: 20});
+  if (!a.live) console.log('skip 没有配置 share_api，首页累计数字不测');
+  else {
+    const [bv, bs, bp] = a.live.base, f = x => x.toLocaleString('en-US');
+    ok([f(10 + bv) + '位访客', f(20 + bs) + '次访问', f(1234 + bp) + '次浏览'].every(x => a.row.t.replace(/ /g, '').includes(x)) && !a.row.off && !a.errs.length, '首页累计数字 = 接口的数 + 估算的基数', JSON.stringify(a.row) + a.errs.join());
+    ok(a.hdr.some(h => h['x-umami-share-token'] === 'tok') && a.hdr.every(h => !h.cookie), '取数时带看板的只读令牌、不带cookie');
+    const b = await run(null);
+    ok(b.row.off && /使用数据/.test(b.row.t) && !/访客/.test(b.row.t) && !b.errs.length, '接口不通时只留“使用数据”链接', JSON.stringify(b.row) + b.errs.join());
+    const c = await run({pageviews: 'x'});
+    ok(c.row.off && !c.errs.length, '接口返回的不是数字时不显示', JSON.stringify(c.row));
+  }
 }
 await br.close(); console.log(fail ? `\n${fail} 项失败` : '\n全部通过'); process.exit(fail ? 1 : 0);
