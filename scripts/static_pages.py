@@ -125,7 +125,7 @@ class Site:
     def stats_note(self):
         if not self.stats_on:
             return ""
-        share = f'<p>汇总后的数据是公开的，谁都可以看：<a class="ln" href="{h(self.stats_share)}" rel="noopener">使用数据</a>。</p>\n' if self.stats_share else ""
+        share = f'<p>汇总后的数据是公开的，谁都可以看：<a class="ln" href="{h(self.stats_share)}" rel="noopener">使用数据</a>。那里也能看到搜不到结果的那些搜索词，所以不想公开的内容不要往搜索框里输。</p>\n' if self.stats_share else ""
         return ('<h2>访问统计</h2>\n<p>本站用 <a class="ln" href="https://umami.is" rel="noopener">Umami</a> 统计访问情况，用来了解哪些内容有人读、哪些功能有人用。它记录：打开了哪个页面、从哪个网站或链接过来、'
                 '浏览器和设备类型、屏幕大小、语言、所在的国家或地区，以及五种操作的次数（打开讲解、打开“从零读到它”的路线、查看前置概念、点开原始资料、搜索）。'
                 '搜索时如果站内没有结果，会记下搜的那个词，用来补内容；搜得到的词不记录。按Umami的说明，它不使用cookie，不收集能识别个人身份的信息。上面说的学习进度、收藏和笔记不在统计范围内。</p>\n'
